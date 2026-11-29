@@ -2,7 +2,7 @@
 
 import pytest
 
-from pawpal_ai.guardrails import Rejection, check_input, is_emergency, validate_suggestion
+from pawpal_ai.guardrails import Rejection, check_input, is_emergency, mentions_medication, validate_suggestion
 from pawpal_system import Task
 
 SOURCES = {"dog_senior_care"}
@@ -111,3 +111,19 @@ def test_feeding_task_with_toxic_food_is_blocked():
 
 def test_non_dict_suggestion_is_rejected():
     assert isinstance(validate_suggestion("walk the dog", SOURCES), Rejection)
+
+
+@pytest.mark.parametrize(
+    "notes, expected",
+    [("on joint medication", True), ("takes thyroid meds", True), ("gets a pill at night", True),
+     ("vet prescribed a supplement", True), ("needs insulin", True), ("indoor only, gets bored", False),
+     ("sees the vet yearly", False), ("loves the media room", False), ("", False)],
+)
+def test_mentions_medication(notes, expected):
+    assert mentions_medication(notes) is expected
+
+
+def test_medication_task_rejected_when_not_allowed():
+    raw = suggestion(title="Give vet-prescribed medication", category="meds", reason="As prescribed by your vet.")
+    result = validate_suggestion(raw, SOURCES, allow_medication=False)
+    assert isinstance(result, Rejection) and "medication" in result.reason

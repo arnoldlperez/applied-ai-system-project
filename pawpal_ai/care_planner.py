@@ -99,7 +99,7 @@ def plan_for_pet(pet: Pet, goal: str = "", llm: LLMClient | None = None, docs: l
 
     allowed = {s.doc.doc_id for s in sources}
     mode, raw_tasks, owner_note, fallback_reason = _generate(pet, stage, notes, sources, llm, allowed)
-    suggestions, rejected = _validate_all(raw_tasks, sources, allowed, pet)
+    suggestions, rejected = _validate_all(raw_tasks, sources, allowed, pet, guardrails.mentions_medication(notes))
 
     message = f"{len(suggestions)} suggestion(s) based on {len(sources)} guideline file(s)."
     if fallback_reason:
@@ -141,7 +141,7 @@ def _fallback_tasks(sources: list[RetrievedDoc]) -> list[dict]:
     return tasks
 
 
-def _validate_all(raw_tasks, sources, allowed, pet) -> tuple[list[Suggestion], list[Rejection]]:
+def _validate_all(raw_tasks, sources, allowed, pet, allow_medication) -> tuple[list[Suggestion], list[Rejection]]:
     """Run every raw task through the guardrails, then drop duplicates and cap the count."""
     scores = {s.doc.doc_id: s.score for s in sources}
     seen = {task.title.lower() for task in pet.tasks}
@@ -149,7 +149,7 @@ def _validate_all(raw_tasks, sources, allowed, pet) -> tuple[list[Suggestion], l
     rejected: list[Rejection] = []
 
     for raw in raw_tasks:
-        result = guardrails.validate_suggestion(raw, allowed)
+        result = guardrails.validate_suggestion(raw, allowed, allow_medication)
         if isinstance(result, Rejection):
             rejected.append(result)
         elif result.title.lower() in seen:

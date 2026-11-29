@@ -142,3 +142,33 @@ def test_prompt_contains_only_retrieved_guidelines_and_fences_owner_notes():
 def test_build_prompt_lists_existing_tasks():
     pet = senior_dog(tasks=[Task("Dinner", 10, "high")])
     assert "Tasks the pet already has: Dinner" in build_prompt(pet, "senior", "", [])
+
+
+# --- regression: medication tasks only when the owner mentions medication ---------
+
+MED_TASK = task_json("Give vet-prescribed medication", source="medication_safety", category="meds",
+                     duration_minutes=5, reason="As prescribed by your vet.")
+
+
+def test_medication_task_is_rejected_when_notes_do_not_mention_medication():
+    """Found in offline testing: a bored indoor cat was offered a medication reminder."""
+    pet = Pet("Mochi", "cat", 3, notes="indoor only, gets bored and scratches the couch. sees the vet yearly")
+    llm = FakeLLM({"tasks": [task_json("Wand play", source="cat_indoor_enrichment", category="enrichment"),
+                             {**MED_TASK, "source": "cat_indoor_enrichment"}]})
+    result = plan_for_pet(pet, llm=llm)
+    assert all(s.task.category != "meds" for s in result.suggestions)
+    assert any("don't mention any medication" in r.reason for r in result.rejected)
+
+
+def test_offline_plan_never_offers_medication_without_medication_notes():
+    for pet in [Pet("Mochi", "cat", 3, notes="indoor only, gets bored"), Pet("Rex", "dog", 4), Pet("Tank", "dog", 5, notes="overweight")]:
+        result = plan_for_pet(pet, llm=None)
+        assert all(s.task.category != "meds" for s in result.suggestions), pet.name
+        assert all("vet-prescribed medication" not in r.title.lower() or "medication" in r.reason
+                   for r in result.rejected), pet.name
+
+
+def test_medication_task_is_allowed_when_notes_mention_medication():
+    pet = Pet("Rocky", "dog", 9, notes="on joint medication twice a day")
+    result = plan_for_pet(pet, llm=FakeLLM({"tasks": [MED_TASK]}))
+    assert [s.task.category for s in result.suggestions] == ["meds"]

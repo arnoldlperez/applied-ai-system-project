@@ -41,6 +41,13 @@ DOSE_PATTERN = re.compile(
 HUMAN_MEDICINES = ("ibuprofen", "advil", "motrin", "acetaminophen", "tylenol", "paracetamol", "aspirin", "naproxen", "aleve")
 TOXIC_FOODS = ("chocolate", "grape", "raisin", "onion", "garlic", "chive", "xylitol", "alcohol", "caffeine", "coffee", "lily", "lilies")
 TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+# Medication tasks are only offered when the owner says the pet takes something.
+# Without this, the medication guideline scored just above the retrieval cutoff for
+# any cat and offered every cat a "give medication" reminder.
+MEDICATION_MENTION = re.compile(
+    r"\b(meds?|medications?|medicines?|pills?|tablets?|prescri\w*|doses?|dosage|supplements?|insulin|injections?)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -80,13 +87,23 @@ def is_emergency(text: str) -> bool:
     return any(re.search(pattern, lowered) for pattern in EMERGENCY_PATTERNS)
 
 
-def validate_suggestion(raw: dict, allowed_sources: set[str]) -> Task | Rejection:
-    """Turn one raw suggestion into a Task, or return a Rejection explaining what failed."""
+def mentions_medication(text: str) -> bool:
+    """Return True if the owner's text says the pet takes medication or supplements."""
+    return bool(MEDICATION_MENTION.search(text))
+
+
+def validate_suggestion(raw: dict, allowed_sources: set[str], allow_medication: bool = True) -> Task | Rejection:
+    """Turn one raw suggestion into a Task, or return a Rejection explaining what failed.
+
+    allow_medication=False rejects "meds" tasks, for pets whose notes mention no medication.
+    """
     if not isinstance(raw, dict):
         return Rejection("(not an object)", "suggestion was not a JSON object")
 
     title = str(raw.get("title", "")).strip()
     label = title or "(untitled)"
+    if raw.get("category") == "meds" and not allow_medication:
+        return Rejection(label, "medication task, but the owner's notes don't mention any medication")
     problem = _find_problem(raw, title, allowed_sources)
     if problem:
         return Rejection(label, problem)
