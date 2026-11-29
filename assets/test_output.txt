@@ -1,0 +1,16 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.15, pytest-9.1.1, pluggy-1.6.0
+rootdir: applied-ai-system-project
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.15.1, platformdirs-4.14.5
+collected 122 items
+
+tests\test_ai_guardrails.py ............................................ [ 36%]
+....                                                                     [ 39%]
+tests\test_ai_llm_client.py .........                                    [ 46%]
+tests\test_ai_planner.py ........................                        [ 66%]
+tests\test_ai_retrieval.py ....................                          [ 82%]
+tests\test_pawpal.py .....................                               [100%]
+
+============================= 122 passed in 1.54s =============================
