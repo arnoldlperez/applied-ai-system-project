@@ -11,7 +11,9 @@ from typing import Protocol
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gemini-3.6-flash"
+# Flash Lite: the free tier allows 500 requests/day and 15/min, as opposed to 20/day
+# and 5/min for 3.6 Flash. It passed the same 9/9 evaluation (see README).
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 REQUEST_TIMEOUT_MS = 30_000
 TEMPERATURE = 0.2  # low, so suggestions stay close to the retrieved guidelines
 MAX_ATTEMPTS = 3
@@ -60,7 +62,9 @@ class GeminiClient:
                 break
             except self._api_error as error:
                 code = getattr(error, "code", None)
-                transient = code == RATE_LIMITED or (isinstance(code, int) and code >= 500)
+                transient = (code == RATE_LIMITED and not _is_daily_quota(error)) or (
+                    isinstance(code, int) and code >= 500
+                )
                 logger.warning("Gemini attempt %d/%d failed: HTTP %s %s", attempt, MAX_ATTEMPTS, code,
                                getattr(error, "status", ""))
                 if not transient or attempt == MAX_ATTEMPTS:
@@ -74,6 +78,15 @@ class GeminiClient:
         if not text:
             raise LLMError("Gemini returned an empty response")
         return text
+
+
+def _is_daily_quota(error: Exception) -> bool:
+    """True if a 429 came from the per-day quota, which a retry seconds later can't fix.
+
+    Google's error details name the quota, e.g. "GenerateRequestsPerDayPerProjectPerModel-FreeTier".
+    Retrying those only made the owner wait about 6 seconds longer before the fallback.
+    """
+    return "PerDay" in str(getattr(error, "details", ""))
 
 
 def make_default_client() -> GeminiClient | None:

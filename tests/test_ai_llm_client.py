@@ -83,3 +83,19 @@ def test_empty_response_is_an_error():
 def test_missing_or_placeholder_key_means_offline(monkeypatch, value):
     monkeypatch.setenv("GEMINI_API_KEY", value)
     assert make_default_client() is None
+
+
+def daily_quota_error():
+    details = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "quota exceeded", "details": [
+        {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+         "violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}
+    return errors.APIError(429, details)
+
+
+def test_daily_quota_is_not_retried():
+    """Found when the free tier's 20 requests/day ran out: every request retried 3 times for nothing."""
+    models = FakeModels([daily_quota_error()])
+    client, sleeps = make_client(models)
+    with pytest.raises(LLMError, match="HTTP 429"):
+        client.generate_json("hi")
+    assert models.calls == 1 and sleeps == []
