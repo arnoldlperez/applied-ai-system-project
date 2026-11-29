@@ -24,7 +24,7 @@ The owner's notes first go through input guardrails that stop emergencies, unsup
 
 | Method | Result |
 |---|---|
-| Automated tests | 120 of 120 pass, all offline with fake LLM clients |
+| Automated tests | 122 of 122 pass, all offline with fake LLM clients |
 | Scenario evaluation | 9 of 9 pass offline, and 9 of 9 live with Gemini 3.5 Flash Lite answering 14 of 14 runs |
 | Confidence | Averaged 0.80 offline and 0.76 live |
 | Consistency | Every repeat got the same status, and 7 of 9 scenarios cited the same files on both runs |

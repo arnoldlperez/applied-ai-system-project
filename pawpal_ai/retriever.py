@@ -72,9 +72,14 @@ def retrieve(
     query: str,
     top_k: int = DEFAULT_TOP_K,
     min_score: float = MIN_DOC_SCORE,
+    use_filters: bool = True,
 ) -> list[RetrievedDoc]:
-    """Return up to top_k relevant docs for this species and life stage, best first."""
-    candidates = [d for d in docs if _applies_to(d, species, stage)]
+    """Return up to top_k relevant docs for this species and life stage, best first.
+
+    use_filters=False skips the species and life-stage filters. It exists only so
+    rag_comparison.py can show what retrieval does without them.
+    """
+    candidates = [d for d in docs if not use_filters or _applies_to(d, species, stage)]
     if not candidates:
         return []
 
