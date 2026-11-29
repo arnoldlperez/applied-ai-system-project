@@ -1,10 +1,24 @@
 from datetime import date, datetime
 
 import streamlit as st
+from dotenv import load_dotenv
 
+from pawpal_ai.care_planner import MODE_LLM, MEDIUM_CONFIDENCE, CarePlanResult, plan_for_pet
+from pawpal_ai.knowledge_base import load_docs
+from pawpal_ai.llm_client import make_default_client
+from pawpal_ai.logging_setup import setup_logging
 from pawpal_system import Owner, Pet, Scheduler, Task
 
+load_dotenv()
+setup_logging()
+
 st.set_page_config(page_title="PawPal+", page_icon="🐾", layout="centered")
+
+
+@st.cache_resource
+def get_planner_resources():
+    """Load the knowledge base and the Gemini client once per server, not on every rerun."""
+    return load_docs(), make_default_client()
 
 st.title("🐾 PawPal+")
 st.caption("Plan your pets' care tasks for the day based on your time and their priorities.")
@@ -38,19 +52,97 @@ with st.form("add_pet", clear_on_submit=True):
         species = st.selectbox("Species", ["dog", "cat", "other"])
     with col3:
         age = st.number_input("Age", min_value=0, max_value=40, value=1)
+    pet_notes = st.text_area(
+        "Notes (optional)", placeholder="e.g. arthritis, overweight, very energetic, indoor only", max_chars=500
+    )
     if st.form_submit_button("Add pet"):
         if not pet_name.strip():
             st.error("Please enter a pet name.")
         elif any(p.name == pet_name.strip() for p in owner.pets):
             st.error(f"{pet_name.strip()} is already added.")
         else:
-            owner.add_pet(Pet(name=pet_name.strip(), species=species, age=int(age)))
+            owner.add_pet(Pet(name=pet_name.strip(), species=species, age=int(age), notes=pet_notes.strip()))
             st.success(f"Added {pet_name.strip()}.")
 
 if owner.pets:
-    st.table([{"name": p.name, "species": p.species, "age": p.age, "tasks": len(p.tasks)} for p in owner.pets])
+    st.table(
+        [
+            {"name": p.name, "species": p.species, "age": p.age, "notes": p.notes, "tasks": len(p.tasks)}
+            for p in owner.pets
+        ]
+    )
 else:
     st.info("No pets yet. Add one above.")
+
+st.divider()
+
+st.subheader("🤖 AI Care Planner")
+docs, llm = get_planner_resources()
+st.caption(
+    "Suggests care tasks from PawPal+'s pet-care guidelines. Every suggestion cites its guideline and passes "
+    "safety checks, and nothing is added until you approve it. Not veterinary advice."
+)
+if llm is None:
+    st.warning("No GEMINI_API_KEY found, so suggestions come straight from the guideline files (offline mode).")
+
+if not owner.pets:
+    st.caption("Add a pet first, then ask for suggestions.")
+else:
+    col1, col2 = st.columns([1, 2])
+    with col1:
+        ai_pet_name = st.selectbox("Pet to plan for", [p.name for p in owner.pets], key="ai_pet")
+    with col2:
+        goal = st.text_input("Anything else? (optional)", placeholder="e.g. he gets bored when I'm at work", max_chars=200)
+    ai_pet = next(p for p in owner.pets if p.name == ai_pet_name)
+
+    if st.button("Suggest care tasks"):
+        with st.spinner("Finding guidelines and drafting suggestions..."):
+            st.session_state.ai_result = (ai_pet.name, plan_for_pet(ai_pet, goal=goal, llm=llm, docs=docs))
+
+    if "ai_result" in st.session_state and st.session_state.ai_result[0] == ai_pet.name:
+        result: CarePlanResult = st.session_state.ai_result[1]
+        if result.status == "emergency":
+            st.error(f"🚨 {result.message}")
+        elif result.status != "ok":
+            st.warning(result.message)
+        else:
+            source_label = "Gemini, grounded in guidelines" if result.mode == MODE_LLM else "guideline files (offline)"
+            st.info(f"{result.message} Source: {source_label}. Average confidence: {result.average_confidence:.0%}.")
+            if result.owner_note:
+                st.caption(f"📝 {result.owner_note}")
+
+            with st.form("ai_suggestions"):
+                st.caption("Check the tasks to add. Low-confidence suggestions start unchecked.")
+                picks = []
+                for i, s in enumerate(result.suggestions):
+                    label = (
+                        f"**{s.task.title}** ({s.task.duration_minutes} min, {s.task.priority}, {s.task.frequency}) "
+                        f"· {s.confidence_label} confidence ({s.confidence:.0%})"
+                    )
+                    # Key per result, so a new run's defaults aren't overridden by the last run's checkboxes.
+                    key = f"pick_{id(result)}_{i}"
+                    picks.append(st.checkbox(label, value=s.confidence >= MEDIUM_CONFIDENCE, key=key))
+                    st.caption(f"{s.reason} Source: `{s.source}`")
+                if st.form_submit_button("Add selected tasks", type="primary"):
+                    chosen = [s for s, picked in zip(result.suggestions, picks) if picked]
+                    for s in chosen:
+                        ai_pet.add_task(s.task)
+                    del st.session_state.ai_result
+                    st.session_state.flash = f"Added {len(chosen)} AI-suggested task(s) for {ai_pet.name}."
+                    st.rerun()
+
+        with st.expander("Why these suggestions? (retrieved guidelines and rejected ideas)"):
+            if result.sources:
+                st.markdown("**Guidelines used**")
+                for r in result.sources:
+                    matched = ", ".join(r.matched_terms) or "species/age only"
+                    st.write(f"- `{r.doc.doc_id}`, score {r.score} (matched: {matched})")
+            if result.rejected:
+                st.markdown("**Rejected by guardrails**")
+                for rejection in result.rejected:
+                    st.write(f"- {rejection.title}: {rejection.reason}")
+            if not result.sources and not result.rejected:
+                st.write("Nothing was retrieved for this request.")
 
 st.divider()
 

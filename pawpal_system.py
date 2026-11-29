@@ -49,6 +49,7 @@ class Pet:
     species: str
     age: int | None = None
     tasks: list[Task] = field(default_factory=list)
+    notes: str = ""  # free-text health or behavior notes, used by the AI Care Planner
 
     def add_task(self, task: Task) -> None:
         """Add a care task for this pet."""
