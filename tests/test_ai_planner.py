@@ -2,7 +2,14 @@
 
 import json
 
-from pawpal_ai.care_planner import MODE_FALLBACK, MODE_LLM, build_prompt, confidence_label, plan_for_pet
+from pawpal_ai.care_planner import (
+    MODE_FALLBACK,
+    MODE_LLM,
+    build_prompt,
+    confidence_label,
+    parse_llm_response,
+    plan_for_pet,
+)
 from pawpal_ai.llm_client import LLMError
 from pawpal_system import Pet, Task
 
@@ -200,3 +207,18 @@ def test_llm_note_is_kept_when_falling_back_is_not_needed():
     llm = FakeLLM({"tasks": [task_json()], "owner_note": "Ask your vet about joint care."})
     pet = Pet("Rocky", "dog", 9, notes="arthritis, on joint medication")
     assert plan_for_pet(pet, llm=llm).owner_note == "Ask your vet about joint care."
+
+
+# --- regression: long owner notes were cut off mid-sentence -----------------------
+
+def test_long_owner_note_is_cut_at_a_sentence_end():
+    first = "Do not give ibuprofen to dogs because it is toxic to them. " * 5  # about 300 chars
+    note = first + "Please call your vet today for safe pain relief options for your dog."
+    _, parsed = parse_llm_response(json.dumps({"tasks": [], "owner_note": note}))
+    assert parsed.endswith(".")
+    assert len(parsed) <= 500
+
+
+def test_short_owner_note_is_unchanged():
+    _, parsed = parse_llm_response(json.dumps({"tasks": [], "owner_note": "Ask your vet."}))
+    assert parsed == "Ask your vet."

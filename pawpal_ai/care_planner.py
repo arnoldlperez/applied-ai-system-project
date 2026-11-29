@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 # hand: a strong topical match like "senior dog with arthritis" scores well above 8,
 # while a generic species-only match scores about 2.
 STRONG_MATCH_SCORE = 8.0
+# Notes were cut at 300 characters mid-sentence, which clipped a long ibuprofen warning.
+MAX_NOTE_LENGTH = 500
 HIGH_CONFIDENCE = 0.7
 MEDIUM_CONFIDENCE = 0.4
 
@@ -222,4 +224,13 @@ def parse_llm_response(text: str) -> tuple[list, str]:
     if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
         raise LLMError("model reply had no 'tasks' list")
     note = data.get("owner_note")
-    return data["tasks"], note.strip()[: guardrails.MAX_REASON_LENGTH] if isinstance(note, str) else ""
+    return data["tasks"], _shorten_to_sentence(note.strip(), MAX_NOTE_LENGTH) if isinstance(note, str) else ""
+
+
+def _shorten_to_sentence(text: str, limit: int) -> str:
+    """Cut text to the limit at the last full sentence, so a safety warning never ends mid-sentence."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[: end + 1] if end > 0 else cut.rsplit(" ", 1)[0] + "..."
