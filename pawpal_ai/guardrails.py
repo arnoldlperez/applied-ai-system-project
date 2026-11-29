@@ -87,6 +87,20 @@ def is_emergency(text: str) -> bool:
     return any(re.search(pattern, lowered) for pattern in EMERGENCY_PATTERNS)
 
 
+SAFE_OWNER_NOTE = "For any medication questions, including doses, please ask your vet."
+
+
+def check_owner_note(note: str) -> tuple[str, str | None]:
+    """Return (note to show, problem or None). A note with a dose is replaced, not shown.
+
+    Naming a human medicine is allowed here, unlike in tasks, because in a note it is
+    usually a warning ("never give ibuprofen"), which is exactly what the owner should hear.
+    """
+    if DOSE_PATTERN.search(note):
+        return SAFE_OWNER_NOTE, "contained a medication dose, so it was replaced"
+    return note, None
+
+
 def mentions_medication(text: str) -> bool:
     """Return True if the owner's text says the pet takes medication or supplements."""
     return bool(MEDICATION_MENTION.search(text))

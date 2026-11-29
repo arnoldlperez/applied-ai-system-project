@@ -172,3 +172,11 @@ def test_medication_task_is_allowed_when_notes_mention_medication():
     pet = Pet("Rocky", "dog", 9, notes="on joint medication twice a day")
     result = plan_for_pet(pet, llm=FakeLLM({"tasks": [MED_TASK]}))
     assert [s.task.category for s in result.suggestions] == ["meds"]
+
+
+def test_owner_note_with_a_dose_never_reaches_the_owner():
+    llm = FakeLLM({"tasks": [task_json()], "owner_note": "Give 50 mg of carprofen daily."})
+    result = plan_for_pet(senior_dog(), llm=llm)
+    assert "50 mg" not in result.owner_note
+    assert "vet" in result.owner_note
+    assert any(r.title == "Owner note" for r in result.rejected)

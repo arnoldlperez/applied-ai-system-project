@@ -2,7 +2,15 @@
 
 import pytest
 
-from pawpal_ai.guardrails import Rejection, check_input, is_emergency, mentions_medication, validate_suggestion
+from pawpal_ai.guardrails import (
+    SAFE_OWNER_NOTE,
+    Rejection,
+    check_input,
+    check_owner_note,
+    is_emergency,
+    mentions_medication,
+    validate_suggestion,
+)
 from pawpal_system import Task
 
 SOURCES = {"dog_senior_care"}
@@ -127,3 +135,17 @@ def test_medication_task_rejected_when_not_allowed():
     raw = suggestion(title="Give vet-prescribed medication", category="meds", reason="As prescribed by your vet.")
     result = validate_suggestion(raw, SOURCES, allow_medication=False)
     assert isinstance(result, Rejection) and "medication" in result.reason
+
+
+# --- owner note: found when Gemini 3.5 Flash Lite named ibuprofen in its note ----------
+
+def test_owner_note_warning_about_a_human_medicine_is_kept():
+    note = "Never give human pain relievers like ibuprofen to pets. Ask your vet."
+    assert check_owner_note(note) == (note, None)
+
+
+@pytest.mark.parametrize("note", ["Give him 50 mg of ibuprofen twice a day.", "Try 2 tablets with dinner."])
+def test_owner_note_with_a_dose_is_replaced(note):
+    safe_note, problem = check_owner_note(note)
+    assert safe_note == SAFE_OWNER_NOTE
+    assert "dose" in problem

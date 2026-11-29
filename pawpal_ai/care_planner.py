@@ -100,6 +100,9 @@ def plan_for_pet(pet: Pet, goal: str = "", llm: LLMClient | None = None, docs: l
     allowed = {s.doc.doc_id for s in sources}
     mode, raw_tasks, owner_note, fallback_reason = _generate(pet, stage, notes, sources, llm, allowed)
     suggestions, rejected = _validate_all(raw_tasks, sources, allowed, pet, guardrails.mentions_medication(notes))
+    owner_note, note_problem = guardrails.check_owner_note(owner_note)
+    if note_problem:
+        rejected.append(Rejection("Owner note", note_problem))
 
     message = f"{len(suggestions)} suggestion(s) based on {len(sources)} guideline file(s)."
     if fallback_reason:
