@@ -103,6 +103,10 @@ def plan_for_pet(pet: Pet, goal: str = "", llm: LLMClient | None = None, docs: l
     owner_note, note_problem = guardrails.check_owner_note(owner_note)
     if note_problem:
         rejected.append(Rejection("Owner note", note_problem))
+    # Found in the human evaluation: offline, a dose question got no reply at all,
+    # because only the LLM writes notes. The fixed note makes sure it is answered.
+    if not owner_note and guardrails.mentions_medication(notes):
+        owner_note = guardrails.SAFE_OWNER_NOTE
 
     message = f"{len(suggestions)} suggestion(s) based on {len(sources)} guideline file(s)."
     if fallback_reason:

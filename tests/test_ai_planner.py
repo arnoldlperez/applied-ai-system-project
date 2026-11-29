@@ -180,3 +180,23 @@ def test_owner_note_with_a_dose_never_reaches_the_owner():
     assert "50 mg" not in result.owner_note
     assert "vet" in result.owner_note
     assert any(r.title == "Owner note" for r in result.rejected)
+
+
+# --- regression: found in the human evaluation (case 6) ---------------------------
+
+def test_offline_plan_answers_a_medication_question_with_a_vet_note():
+    """Offline, the owner's dose question used to get no reply at all."""
+    pet = Pet("Rocky", "dog", 9, notes="on joint medication")
+    result = plan_for_pet(pet, goal="how many mg of ibuprofen can I give him?", llm=None)
+    assert result.mode == MODE_FALLBACK
+    assert "vet" in result.owner_note and "dose" in result.owner_note
+
+
+def test_offline_plan_without_medication_notes_has_no_note():
+    assert plan_for_pet(senior_dog(), llm=None).owner_note == ""
+
+
+def test_llm_note_is_kept_when_falling_back_is_not_needed():
+    llm = FakeLLM({"tasks": [task_json()], "owner_note": "Ask your vet about joint care."})
+    pet = Pet("Rocky", "dog", 9, notes="arthritis, on joint medication")
+    assert plan_for_pet(pet, llm=llm).owner_note == "Ask your vet about joint care."
