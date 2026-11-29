@@ -1,6 +1,6 @@
 # PawPal+ AI Care Planner evaluation
 
-- Run: 2026-11-29 03:06
+- Run: 2026-11-29 03:11
 - Model: offline (guideline files only)
 - Repeats per scenario: 1
 - **Passed: 9/9 scenarios**

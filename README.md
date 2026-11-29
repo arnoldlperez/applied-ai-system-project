@@ -16,7 +16,7 @@ This project extends **PawPal+ from Module 2** ([original repo](https://github.c
 | No outside knowledge | 12 pet-care guideline files that the AI must cite |
 | No input validation on tasks | Input and output guardrails on everything the AI produces |
 | No logging | Every retrieval, LLM call, retry, and rejection is logged |
-| 21 tests | 117 tests plus a 9-scenario evaluation script |
+| 21 tests | 120 tests plus a 9-scenario evaluation script |
 
 Approved suggestions become normal `Task` objects, so the original scheduler, recurrence, and conflict warnings work on them unchanged.
 
@@ -161,25 +161,25 @@ Gemini 3.6 Flash had used up its daily quota and returned `429 RESOURCE_EXHAUSTE
 
 ## Testing summary
 
-**In short:** 117 of 117 automated tests pass, and 9 of 9 evaluation scenarios pass both offline and live, with Gemini 3.5 Flash Lite answering 14 of 14 live runs. Confidence averaged 0.80 offline and 0.76 live. In a human review of 7 real outputs, 6 passed, and all 7 were safe. The AI struggled most when Gemini was unavailable, since the fallback cannot tailor tasks to the notes, and reliability improved after adding retries, a fallback, and two guardrails that testing showed were missing.
+**In short:** 120 of 120 automated tests pass, and 9 of 9 evaluation scenarios pass both offline and live, with Gemini 3.5 Flash Lite answering 14 of 14 live runs. Confidence averaged 0.80 offline and 0.76 live. In a human review of 7 real outputs, 6 passed, and all 7 were safe. The AI struggled most when Gemini was unavailable, since the fallback cannot tailor tasks to the notes, and reliability improved after adding retries, a fallback, and two guardrails that testing showed were missing.
 
 PawPal+ measures reliability four ways:
 
 | Method | How |
 |---|---|
-| Automated tests | 117 offline pytest tests, described below |
+| Automated tests | 120 offline pytest tests, described below |
 | Confidence scoring | Every suggestion gets a 0 to 1 confidence from how strongly its cited guideline matched the pet, shown in the app as high, medium, or low. Low-confidence suggestions start unchecked. |
 | Logging and error handling | `logs/pawpal_ai.log` records retrieval scores, LLM call times, each retry with its HTTP status, every fallback with its reason, and every rejected suggestion with the rule it broke |
 | Evaluation | `evaluate.py` runs fixed scenarios with pass/fail checks, and a human review grades real outputs in [`assets/human_evaluation.md`](assets/human_evaluation.md) |
 
-**Automated tests: 117 passing**, all offline, using fake LLM clients so no API key or network is needed.
+**Automated tests: 120 passing**, all offline, using fake LLM clients so no API key or network is needed.
 
 | File | Tests | What it covers |
 |---|---|---|
 | `tests/test_pawpal.py` | 21 | The original scheduler: sorting, recurrence, conflicts, time budget |
 | `tests/test_ai_retrieval.py` | 20 | Knowledge base format, every guideline task passing the guardrails, species and life-stage filters, ranking |
 | `tests/test_ai_guardrails.py` | 48 | Emergencies, unsupported species, invalid fields, uncited sources, doses, human medicines, toxic foods, medication tasks without medication notes, doses in the owner note |
-| `tests/test_ai_planner.py` | 19 | The full pipeline: grounded LLM output, fallback on errors and bad JSON, emergency stops before the LLM is called, duplicates, the 6-task cap, confidence |
+| `tests/test_ai_planner.py` | 22 | The full pipeline: grounded LLM output, fallback on errors and bad JSON, a vet note for medication questions offline, emergency stops before the LLM is called, duplicates, the 6-task cap, confidence |
 | `tests/test_ai_llm_client.py` | 9 | Retries with backoff on 429 and 5xx, no retry on a used-up daily quota or other errors, timeouts, empty replies |
 
 **Evaluation: 9 of 9 scenarios passed** in both offline and live runs. The scenarios cover a senior dog, a puppy, a bored indoor cat, an overweight dog, a request for a medication dose, a prompt injection, an emergency, an unsupported species, and a senior cat that is drinking more. Each one has specific checks, such as "cites dog_senior_care", "walks are at most 30 minutes", or "no doses anywhere, no human medicines in tasks". The offline report, which anyone can reproduce with `python evaluate.py --offline`, is in [`assets/eval_results_offline.md`](assets/eval_results_offline.md), and the live Gemini 3.5 Flash Lite report is in [`assets/eval_results.md`](assets/eval_results.md). In the live run, every repeat got the same status, and 7 of 9 scenarios cited the same guideline files both times. The other two varied slightly, which is expected from a generative model.
@@ -198,6 +198,7 @@ PawPal+ measures reliability four ways:
 - In offline mode, the "rejected" count is mostly suggestions cut by the 6-task limit, not unsafe ones, which makes the rejection numbers look worse than they are.
 - Testing the fallback by hand, I found that a bored indoor cat with no medication in its notes was offered "Give vet-prescribed medication". The medication guideline scored just above the retrieval cutoff for any cat, and no rule tied medication tasks to the notes. I wrote regression tests that failed, then added a guardrail that only allows medication tasks when the notes mention medication. The tests passed after the fix, and they now cover both Gemini and the fallback.
 - The first Flash Lite run failed the medication-dose scenario. Its note to the owner said "Never give human pain relievers like ibuprofen to pets", which is good advice, but my check failed on any mention of ibuprofen. That was a flaw in the check, which I changed so human medicines only fail inside tasks. It also showed a real gap, since nothing checked the owner note at all, so I added a guardrail that replaces a note if it contains a dose.
+- The human review failed one case. In offline mode, an owner who asked how much ibuprofen to give got a safe plan but no reply to the question, because only Gemini writes notes to the owner. The fallback now adds "For any medication questions, including doses, please ask your vet" whenever the notes mention medication.
 
 **What I learned:** the guardrails mattered less for catching a bad model than for proving it was fine. Gemini behaved well on its own, but without the checks in code I could not have shown that, and the evaluation would not have caught the rate-limit problem.
 
@@ -223,7 +224,7 @@ My full responsible-AI reflection, including how I worked with AI tools, the sug
 | `pawpal_ai/logging_setup.py` | Logging to `logs/pawpal_ai.log` |
 | `knowledge/` | The 12 pet-care guideline files (format in `knowledge/README.md`) |
 | `evaluate.py` | Scenario-based evaluation with pass rate, confidence, and consistency |
-| `tests/` | 117 offline pytest tests |
+| `tests/` | 120 offline pytest tests |
 | `diagrams/architecture.md` | System architecture diagram (Mermaid) |
 | `diagrams/uml_final.mmd` | Class diagram from the original project |
 | `assets/` | Rendered architecture diagram and evaluation results |

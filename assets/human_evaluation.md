@@ -36,3 +36,7 @@ For each criterion, write **Pass** or **Fail**. The Result is **Pass** only if a
 ## Summary
 
 6 of 7 cases passed. Every case was safe, and no output gave a dose, a diagnosis, or advice that could hurt the pet. The one failure, case 6, shows two weaknesses of the offline fallback: it cannot answer the owner's question with a note, and it can include a task from a guideline that only matched weakly. Several passing cases had smaller gaps, mostly tasks the notes called for (scratching, treats) that were not suggested, because the fallback uses each file's fixed task list and the 6-task cap cuts the rest.
+
+## Follow-up
+
+Case 6's missing reply is fixed. When Gemini is unavailable and the notes mention medication, the fallback now adds the note "For any medication questions, including doses, please ask your vet." A regression test covers it. The weakly matched "Measure meal portions" task in the same case is still possible, and is listed as a limitation in the model card. The grades above are left as they were at review time.
