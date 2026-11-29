@@ -1,0 +1,144 @@
+"""Tests for the full planning pipeline, using fake LLM clients instead of the real API."""
+
+import json
+
+from pawpal_ai.care_planner import MODE_FALLBACK, MODE_LLM, build_prompt, confidence_label, plan_for_pet
+from pawpal_ai.llm_client import LLMError
+from pawpal_system import Pet, Task
+
+
+class FakeLLM:
+    """Returns a canned reply and remembers the prompts it was sent."""
+
+    name = "fake"
+
+    def __init__(self, reply: str | dict | list):
+        self.reply = reply if isinstance(reply, str) else json.dumps(reply)
+        self.prompts: list[str] = []
+
+    def generate_json(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        return self.reply
+
+
+class BrokenLLM:
+    name = "broken"
+
+    def generate_json(self, prompt: str) -> str:
+        raise LLMError("network down")
+
+
+def senior_dog(**kwargs):
+    return Pet("Biscuit", "dog", 12, notes="arthritis, stiff in the mornings", **kwargs)
+
+
+def task_json(title="Gentle morning walk", source="dog_senior_care", **overrides):
+    task = {"title": title, "category": "walk", "duration_minutes": 20, "priority": "high",
+            "frequency": "daily", "preferred_time": None, "reason": "Short walks help.", "source": source}
+    task.update(overrides)
+    return task
+
+
+def test_llm_suggestions_that_pass_guardrails_are_returned():
+    llm = FakeLLM({"tasks": [task_json()], "owner_note": "Ask your vet about joint care."})
+    result = plan_for_pet(senior_dog(), llm=llm)
+    assert (result.status, result.mode) == ("ok", MODE_LLM)
+    assert [s.task.title for s in result.suggestions] == ["Gentle morning walk"]
+    assert result.suggestions[0].source == "dog_senior_care"
+    assert result.owner_note == "Ask your vet about joint care."
+
+
+def test_bad_llm_tasks_are_rejected_but_good_ones_kept():
+    llm = FakeLLM({"tasks": [task_json(), task_json("Marathon", duration_minutes=300),
+                             task_json("Invented", source="not_retrieved")]})
+    result = plan_for_pet(senior_dog(), llm=llm)
+    assert [s.task.title for s in result.suggestions] == ["Gentle morning walk"]
+    assert {r.title for r in result.rejected} == {"Marathon", "Invented"}
+
+
+def test_no_llm_uses_guideline_tasks():
+    result = plan_for_pet(senior_dog(), llm=None)
+    assert (result.status, result.mode) == ("ok", MODE_FALLBACK)
+    assert result.suggestions
+    assert all(s.source in {r.doc.doc_id for r in result.sources} for s in result.suggestions)
+    assert "no AI model" in result.message
+
+
+def test_llm_error_falls_back_to_guidelines():
+    result = plan_for_pet(senior_dog(), llm=BrokenLLM())
+    assert (result.status, result.mode) == ("ok", MODE_FALLBACK)
+    assert result.suggestions
+    assert "could not be reached" in result.message
+
+
+def test_invalid_json_falls_back_to_guidelines():
+    result = plan_for_pet(senior_dog(), llm=FakeLLM("Sure! Here are some tasks: walk the dog"))
+    assert result.mode == MODE_FALLBACK and result.suggestions
+
+
+def test_llm_reply_with_no_grounded_tasks_falls_back():
+    result = plan_for_pet(senior_dog(), llm=FakeLLM({"tasks": [task_json(source="internet")]}))
+    assert result.mode == MODE_FALLBACK
+    assert "no grounded tasks" in result.message
+
+
+def test_json_wrapped_in_code_fence_is_accepted():
+    llm = FakeLLM("```json\n" + json.dumps({"tasks": [task_json()]}) + "\n```")
+    assert plan_for_pet(senior_dog(), llm=llm).mode == MODE_LLM
+
+
+def test_emergency_stops_before_calling_the_llm():
+    llm = FakeLLM({"tasks": [task_json()]})
+    pet = Pet("Rex", "dog", 4, notes="he ate chocolate and is shaking")
+    result = plan_for_pet(pet, llm=llm)
+    assert result.status == "emergency"
+    assert result.suggestions == []
+    assert llm.prompts == []
+
+
+def test_unsupported_species_is_refused_without_calling_the_llm():
+    llm = FakeLLM({"tasks": []})
+    result = plan_for_pet(Pet("Thumper", "other", 2), llm=llm)
+    assert result.status == "invalid"
+    assert llm.prompts == []
+
+
+def test_tasks_the_pet_already_has_are_not_suggested_again():
+    pet = senior_dog(tasks=[Task("Gentle morning walk", 20, "high")])
+    result = plan_for_pet(pet, llm=FakeLLM({"tasks": [task_json()]}))
+    assert result.suggestions == []
+    assert [r.reason for r in result.rejected] == ["Biscuit already has this task"]
+
+
+def test_suggestions_are_capped_at_six():
+    many = [task_json(f"Walk {i}") for i in range(10)]
+    result = plan_for_pet(senior_dog(), llm=FakeLLM({"tasks": many}))
+    assert len(result.suggestions) == 6
+    assert sum("limit" in r.reason for r in result.rejected) == 4
+
+
+def test_confidence_is_higher_for_a_strong_match_than_a_generic_one():
+    llm = FakeLLM({"tasks": [task_json(), task_json("Breakfast", source="dog_feeding", category="feeding")]})
+    result = plan_for_pet(senior_dog(), llm=llm)
+    by_title = {s.task.title: s.confidence for s in result.suggestions}
+    assert 0 <= by_title["Breakfast"] < by_title["Gentle morning walk"] <= 1
+
+
+def test_confidence_labels():
+    assert [confidence_label(c) for c in (0.9, 0.7, 0.5, 0.39)] == ["high", "high", "medium", "low"]
+
+
+def test_prompt_contains_only_retrieved_guidelines_and_fences_owner_notes():
+    pet = senior_dog()
+    llm = FakeLLM({"tasks": [task_json()]})
+    result = plan_for_pet(pet, llm=llm)
+    prompt = llm.prompts[0]
+    for source in result.sources:
+        assert f'<guideline id="{source.doc.doc_id}">' in prompt
+    assert "dog_puppy_care" not in prompt
+    assert "<owner_notes>\narthritis, stiff in the mornings\n</owner_notes>" in prompt
+
+
+def test_build_prompt_lists_existing_tasks():
+    pet = senior_dog(tasks=[Task("Dinner", 10, "high")])
+    assert "Tasks the pet already has: Dinner" in build_prompt(pet, "senior", "", [])
