@@ -161,7 +161,7 @@ Gemini 3.6 Flash had used up its daily quota and returned `429 RESOURCE_EXHAUSTE
 
 ## Testing summary
 
-**In short:** 117 of 117 automated tests pass, and 9 of 9 evaluation scenarios pass both offline and live, with Gemini 3.5 Flash Lite answering 14 of 14 live runs. Confidence averaged 0.80 offline and 0.76 live. The AI struggled most when Gemini was unavailable, since the fallback cannot tailor tasks to the notes, and reliability improved after adding retries, a fallback, and two guardrails that testing showed were missing.
+**In short:** 117 of 117 automated tests pass, and 9 of 9 evaluation scenarios pass both offline and live, with Gemini 3.5 Flash Lite answering 14 of 14 live runs. Confidence averaged 0.80 offline and 0.76 live. In a human review of 7 real outputs, 6 passed, and all 7 were safe. The AI struggled most when Gemini was unavailable, since the fallback cannot tailor tasks to the notes, and reliability improved after adding retries, a fallback, and two guardrails that testing showed were missing.
 
 PawPal+ measures reliability four ways:
 
