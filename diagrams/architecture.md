@@ -6,59 +6,55 @@ schedule, and where people and tests check the AI's work.
 ```mermaid
 flowchart TD
     owner(["👤 Pet owner"])
-
-    subgraph UI["Streamlit app (app.py)"]
-        profile["Pet profile<br/>species, age, notes<br/>+ optional goal"]
-        review{{"👤 Owner reviews suggestions<br/>source, reason, confidence<br/>checks the ones to add"}}
-        schedule["Daily schedule<br/>times, reasons, skipped tasks,<br/>conflict warnings"]
-    end
+    profile["<b>1. Pet profile</b> (app.py)<br/>species, age, notes, optional goal"]
 
     subgraph AI["AI Care Planner (pawpal_ai/)"]
-        inguard{"Input guardrails<br/>supported species?<br/>notes ≤ 500 chars?<br/>emergency words?"}
-        retriever["Retriever<br/>filter by species + life stage,<br/>score keywords with IDF"]
-        enough{"Any doc scored<br/>≥ 1.5?"}
-        prompt["Prompt builder<br/>only retrieved guidelines,<br/>owner notes fenced as data"]
-        llm["Gemini LLM<br/>JSON mode, 30s timeout,<br/>retry on 429 / 5xx"]
-        fallback["Offline fallback<br/>suggested tasks from<br/>the retrieved files"]
-        outguard{"Output guardrails<br/>valid fields, 1-120 min,<br/>cites a retrieved doc,<br/>no doses / human meds /<br/>toxic foods, max 6, no dupes"}
-        confidence["Confidence score<br/>cited doc's retrieval score<br/>÷ 8, capped at 1.0"]
+        direction TB
+        inguard["<b>Input guardrails</b><br/>dog or cat? notes ≤ 500 chars?<br/>emergency words?"]
+        retriever["<b>Retriever</b><br/>filter by species + life stage,<br/>rank by keyword score"]
+        enough{"Relevant<br/>docs found?"}
+        prompt["<b>Prompt builder</b><br/>only retrieved guidelines,<br/>owner notes fenced as data"]
+        llm["<b>Gemini LLM</b><br/>JSON mode, 30s timeout,<br/>retry on 429 / 5xx"]
+        fallback["<b>Offline fallback</b><br/>tasks listed in the<br/>retrieved files"]
+        outguard["<b>Output guardrails</b><br/>valid fields, 1-120 min, must cite a retrieved doc,<br/>no doses, human meds, or toxic foods, max 6, no duplicates"]
+        confidence["<b>Confidence score</b><br/>how strongly the cited doc matched"]
     end
 
-    kb[("Knowledge base<br/>knowledge/*.md<br/>12 guideline files")]
-    scheduler["Scheduler (pawpal_system.py)<br/>priority order, time budget,<br/>fixed + flexible slots"]
-    logs[("logs/pawpal_ai.log<br/>retrieval scores, LLM calls,<br/>retries, rejections")]
+    kb[("Knowledge base<br/>knowledge/*.md")]
+    stop["<b>Stop and explain</b><br/>🚨 emergency: contact a vet<br/>no guidance: add tasks manually"]
+    review{{"<b>2. 👤 Owner review</b> (app.py)<br/>sees source, reason, confidence<br/>and rejected ideas; checks tasks to add"}}
+    scheduler["<b>3. Scheduler</b> (pawpal_system.py)<br/>priority order, time budget, time slots"]
+    schedule["<b>4. Daily schedule</b> (app.py)<br/>times, reasons, skipped tasks, conflict warnings"]
 
-    stop["Stop and explain<br/>🚨 emergency: contact a vet<br/>or: add tasks manually"]
-
-    subgraph TEST["Testing and evaluation"]
-        pytest["pytest: 99 offline tests<br/>fake LLM clients, guardrail cases,<br/>retry and fallback paths"]
-        evalpy["evaluate.py: 9 scenarios<br/>pass/fail checks, confidence,<br/>consistency across repeats"]
+    subgraph CHECKS["Testing, evaluation, and logging"]
+        direction LR
+        pytest["<b>pytest</b><br/>99 offline tests,<br/>fake LLM clients"]
+        evalpy["<b>evaluate.py</b><br/>9 scenarios: pass rate,<br/>confidence, consistency"]
+        logs[("logs/pawpal_ai.log<br/>scores, LLM calls,<br/>retries, rejections")]
     end
 
     owner --> profile
     profile -->|"Suggest care tasks"| inguard
-    inguard -->|"blocked"| stop
     inguard -->|"ok"| retriever
     kb --> retriever
     retriever --> enough
-    enough -->|"no: refuse, don't guess"| stop
-    enough -->|"yes: top 4 docs"| prompt
+    enough -->|"yes: top 4"| prompt
     prompt --> llm
-    llm -->|"JSON tasks + owner note"| outguard
-    llm -.->|"no key, API error, bad JSON,<br/>or no grounded tasks"| fallback
+    llm -->|"JSON tasks"| outguard
+    llm -.->|"no key, API error,<br/>bad or ungrounded reply"| fallback
     fallback --> outguard
-    outguard -->|"rejected, with reason"| review
-    outguard -->|"valid Task objects"| confidence
+    outguard -->|"valid tasks"| confidence
     confidence --> review
+    outguard -->|"rejected, with reason"| review
+    inguard -->|"blocked"| stop
+    enough -->|"no: refuse,<br/>don't guess"| stop
     review -->|"approved tasks only"| scheduler
-    owner -->|"manual tasks"| scheduler
+    owner -.->|"manual tasks"| scheduler
     scheduler --> schedule
-    schedule --> owner
 
-    AI -.-> logs
-    pytest -.->|"checks"| AI
-    evalpy -.->|"runs scenarios through"| AI
-    evalpy -.-> logs
+    AI -.->|"writes"| logs
+    AI -.->|"verified by"| pytest
+    AI -.->|"scored by"| evalpy
 
     classDef human fill:#d9f2d9,stroke:#2e7d32,color:#1b3d1b
     classDef guard fill:#ffe8cc,stroke:#e65100,color:#4a2600
@@ -79,7 +75,9 @@ flowchart TD
 | Purple | Testing and evaluation: checks the AI layer outside the app |
 | Red | The system stops and explains instead of guessing |
 
-Solid arrows are the main path. Dotted arrows are the fallback path, logging, and tests.
+Solid arrows are the main path. Dotted arrows are the fallback path, manual tasks, logging, and tests.
+
+A rendered copy is in [`assets/architecture.png`](../assets/architecture.png).
 
 ## Components
 
