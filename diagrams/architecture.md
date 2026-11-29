@@ -16,7 +16,7 @@ flowchart TD
         prompt["<b>Prompt builder</b><br/>only retrieved guidelines,<br/>owner notes fenced as data"]
         llm["<b>Gemini LLM</b><br/>JSON mode, 30s timeout,<br/>retry on 429 / 5xx"]
         fallback["<b>Offline fallback</b><br/>tasks listed in the<br/>retrieved files"]
-        outguard["<b>Output guardrails</b><br/>valid fields, 1-120 min, must cite a retrieved doc,<br/>no doses, human meds, or toxic foods, max 6, no duplicates"]
+        outguard["<b>Output guardrails</b><br/>valid fields, 1-120 min, must cite a retrieved doc,<br/>no doses, human meds, or toxic foods,<br/>meds only if notes mention them, max 6, no duplicates"]
         confidence["<b>Confidence score</b><br/>how strongly the cited doc matched"]
     end
 
@@ -28,7 +28,7 @@ flowchart TD
 
     subgraph CHECKS["Testing, evaluation, and logging"]
         direction LR
-        pytest["<b>pytest</b><br/>99 offline tests,<br/>fake LLM clients"]
+        pytest["<b>pytest</b><br/>offline tests with<br/>fake LLM clients"]
         evalpy["<b>evaluate.py</b><br/>9 scenarios: pass rate,<br/>confidence, consistency"]
         logs[("logs/pawpal_ai.log<br/>scores, LLM calls,<br/>retries, rejections")]
     end
